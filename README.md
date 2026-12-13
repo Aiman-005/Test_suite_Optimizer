@@ -57,7 +57,7 @@ Test_suite_Optimizer/
 │   └── ai_demos/               # K-Means, linear regression and Markov model
 ├── frontend/                   # Streamlit dashboard (app.py + pages/)
 ├── results/                    # CSV results, charts/ and ml/
-└── tests/                      # 59 unit tests (pytest)
+└── tests/                      # 67 unit tests (pytest)
 ```
 
 ---
@@ -81,7 +81,7 @@ On macOS / Linux use `source .venv/bin/activate`. The processed data is already 
 ## How to run
 
 ```powershell
-python -m pytest tests                        # 59 unit tests
+python -m pytest tests/ -q                    # 67 unit tests
 python run_experiments.py                     # all optimiser experiments + charts (10-20 min; --seeds 5 is quicker)
 python -m src.ai_demos.kmeans_clustering      # K-Means results in results/ml/
 python -m src.ai_demos.linear_regression      # regression results in results/ml/
@@ -89,6 +89,14 @@ python -m src.ai_demos.markov_model           # Markov matrices and held-out pre
 streamlit run frontend/app.py                 # dashboard at http://localhost:8501
 jupyter notebook notebooks/eda.ipynb          # exploratory data analysis
 ```
+
+On the Optimization page, **Automatic (Fast Intelligent Agent)** compares
+feasible cached results for the selected project at the nearest lower
+benchmark budget. It ranks coverage and mutant detection first, then selected
+test count, execution time, and optimizer runtime; it does not rerun
+benchmarks. If matching results are unavailable, it uses a lightweight
+test-count, coverage-overlap, and budget profile. The existing manual
+optimizer choices remain available.
 
 **Collect data for a project yourself (optional).** Clone the project into `data/raw/`, install its test dependencies in the same environment, then:
 

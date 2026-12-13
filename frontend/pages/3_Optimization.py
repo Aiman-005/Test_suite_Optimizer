@@ -49,6 +49,7 @@ st.divider()
 st.subheader("Configure optimization")
 
 algorithm_options = [
+    "Automatic (Fast Intelligent Agent)",
     "Greedy",
     "Random Selection",
     "Hill Climbing",
@@ -61,6 +62,7 @@ with st.form("optimization_form"):
     algorithm = st.selectbox(
         "Optimization algorithm",
         options=algorithm_options,
+        index=0,
         help="Choose the strategy used to select tests."
     )
 
@@ -84,6 +86,11 @@ with st.form("optimization_form"):
 
 # Run selected optimizer
 if run_optimization:
+    from src.algorithms.selection_agent import (
+        AUTOMATIC_ALGORITHM,
+        mutant_detection_percentage,
+        recommend_algorithm,
+    )
     from src.core.selection_problem import SelectionProblem
     from src.algorithms.random_selection import RandomSelectionOptimizer
     from src.algorithms.greedy import GreedyOptimizer
@@ -96,6 +103,17 @@ if run_optimization:
     with st.spinner(f"Running {algorithm}..."):
 
         try:
+            recommendation = None
+
+            if algorithm == AUTOMATIC_ALGORITHM:
+                recommendation = recommend_algorithm(
+                    Path(selected_project).name,
+                    suite,
+                    budget,
+                    ROOT / "results",
+                )
+                algorithm = recommendation["algorithm"]
+
             start_time = time.perf_counter()
 
             if algorithm == "Random Selection":
@@ -126,6 +144,20 @@ if run_optimization:
             evaluation["optimizer_runtime_seconds"] = runtime
             evaluation["algorithm"] = algorithm
             evaluation["project_path"] = selected_project
+            evaluation["selection_mode"] = (
+                AUTOMATIC_ALGORITHM
+                if recommendation is not None
+                else "Manual"
+            )
+            evaluation["mutants_caught_percentage"] = (
+                mutant_detection_percentage(
+                    selected_tests,
+                    Path(selected_project).name,
+                    ROOT / "data" / "processed",
+                )
+            )
+            if recommendation is not None:
+                evaluation["agent_recommendation"] = recommendation
 
             if algorithm == "Uniform-Cost Search":
                 evaluation["nodes_expanded"] = optimizer.nodes_expanded
@@ -147,12 +179,72 @@ if (
     and st.session_state.get("optimization_project_path") == selected_project
 ):
     st.divider()
-    st.subheader("Optimization results")
+    recommendation = result.get("agent_recommendation")
+    selection_mode = result.get("selection_mode")
+    if selection_mode is None:
+        selection_mode = (
+            "Automatic (Fast Intelligent Agent)"
+            if recommendation is not None
+            else "Manual"
+        )
 
-    st.caption(f"Algorithm: **{result['algorithm']}**")
+    st.caption(f"Selection mode: **{selection_mode}**")
+
+    if recommendation is not None:
+        st.subheader("Recommendation")
+        st.info(
+            f"**Recommended algorithm: {recommendation['algorithm']}**\n\n"
+            f"{recommendation['reason']}"
+        )
+        st.caption(
+            f"Project: **{Path(result['project_path']).name}** | "
+            f"Selected time budget: **{result['budget']:.4f} s**"
+        )
+
+        if recommendation["benchmark_based"]:
+            with st.expander(
+                "Cached benchmark reference (not results from this run)"
+            ):
+                fraction = recommendation["benchmark_budget_fraction"]
+                st.caption(
+                    f"Reference budget: {fraction:.0%} of full-suite time. "
+                    "This benchmark fraction is not the selected time budget "
+                    "shown above."
+                )
+                metrics = recommendation["metrics"]
+                benchmark_cols = st.columns(3)
+                benchmark_cols[0].metric(
+                    "Code coverage (reference)",
+                    f'{metrics["coverage_percentage"]:.2f}%'
+                )
+                if metrics["mutants_caught_percentage"] is not None:
+                    benchmark_cols[1].metric(
+                        "Mutants detected (reference)",
+                        f'{metrics["mutants_caught_percentage"]:.2f}%'
+                    )
+                benchmark_cols[2].metric(
+                    "Selected tests (reference)",
+                    f'{metrics["selected_tests"]:.1f}'
+                )
+
+                benchmark_cols = st.columns(2)
+                benchmark_cols[0].metric(
+                    "Selected-test time (reference)",
+                    f'{metrics["selected_execution_time"]:.4f} s'
+                )
+                if metrics["optimizer_runtime_seconds"] is not None:
+                    benchmark_cols[1].metric(
+                        "Optimizer runtime (reference)",
+                        f'{metrics["optimizer_runtime_seconds"]:.4f} s'
+                    )
+
+    st.divider()
+    st.subheader("Actual optimization results")
+
     st.caption(
-        "Live result for the selected project and budget; it is separate "
-        "from the precomputed benchmark charts."
+        f"Selected algorithm: **{result['algorithm']}** | "
+        f"Project: **{Path(result['project_path']).name}** | "
+        f"Selected time budget: **{result['budget']:.4f} s**"
     )
 
     col1, col2, col3, col4 = st.columns(4)
@@ -169,7 +261,7 @@ if (
     )
 
     col3.metric(
-        "Selected execution time",
+        "Selected-test execution time",
         f'{result["total_time"]:.4f} s'
     )
 
@@ -182,10 +274,21 @@ if (
         f'{result["optimizer_runtime_seconds"]:.4f} s'
     )
 
-    if result["feasible"]:
-        st.success("The selected test suite satisfies the time budget.")
+    mutant_score = result.get("mutants_caught_percentage")
+    col1, col2 = st.columns(2)
+    if mutant_score is None:
+        col1.metric("Mutants detected", "Unavailable")
+        col1.caption("No matching kill-matrix data is available.")
     else:
-        st.error("The selected test suite exceeds the time budget.")
+        col1.metric(
+            "Detectable mutants caught (kill matrix)",
+            f"{mutant_score:.2f}%"
+        )
+
+    if result["feasible"]:
+        col2.success("Budget feasibility: Feasible")
+    else:
+        col2.error("Budget feasibility: Exceeds budget")
 
     if "nodes_expanded" in result:
         col1, col2 = st.columns(2)
